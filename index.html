@@ -92,23 +92,44 @@
 
       // Keep the game area between 9:16 and 16:9, centred (the same limits Poki's config uses: maxRatio 16/9, minRatio 9/16).
       // The layouts are designed for that range; a wider window gets bars at the sides instead of a stretched layout.
+      //
+      // Sharpness: everything is computed in PHYSICAL pixels and the render target (canvas.width/height) is set here, with
+      // Unity's own matching turned off (config.matchWebGLToCanvasSize = false below). Unity's default sizes the target as
+      // cssSize * devicePixelRatio rounded down, which at fractional ratios (Windows 125%/150% scaling, most Android phones)
+      // comes out a pixel short of the displayed area, so the browser resamples the whole frame and all text goes soft.
+      // Here the CSS size and position are exact multiples of one physical pixel, so the target maps 1:1 to the screen.
       (function () {
         var MAX = 16 / 9, MIN = 9 / 16;
         var game = document.querySelector("#game");
         function fit() {
-          var W = game.clientWidth, H = game.clientHeight;
+          var dpr = window.devicePixelRatio || 1;
+          var box = game.getBoundingClientRect();
+          var W = Math.floor(box.width * dpr), H = Math.floor(box.height * dpr); // physical pixels available
           if (W < 2 || H < 2) return;
           var w = W, h = H, r = W / H;
-          if (r > MAX) w = Math.round(H * MAX);
-          else if (r < MIN) h = Math.round(W / MIN);
-          canvas.style.width = w + "px";
-          canvas.style.height = h + "px";
-          canvas.style.left = Math.round((W - w) / 2) + "px";
-          canvas.style.top = Math.round((H - h) / 2) + "px";
+          if (r > MAX) w = Math.floor(H * MAX);
+          else if (r < MIN) h = Math.floor(W / MIN);
+          if (canvas.width !== w) canvas.width = w;
+          if (canvas.height !== h) canvas.height = h;
+          canvas.style.width = (w / dpr) + "px";
+          canvas.style.height = (h / dpr) + "px";
+          canvas.style.left = (Math.floor((W - w) / 2) / dpr) + "px";
+          canvas.style.top = (Math.floor((H - h) / 2) / dpr) + "px";
+        }
+        // Re-fit when the pixel ratio changes (browser zoom, window moved to another monitor).
+        function watchRatio() {
+          if (!window.matchMedia) return;
+          var mq = window.matchMedia("(resolution: " + (window.devicePixelRatio || 1) + "dppx)");
+          var onChange = function () {
+            if (mq.removeEventListener) mq.removeEventListener("change", onChange); else mq.removeListener(onChange);
+            fit(); watchRatio();
+          };
+          if (mq.addEventListener) mq.addEventListener("change", onChange); else mq.addListener(onChange);
         }
         window.addEventListener("resize", fit);
         document.addEventListener("fullscreenchange", function () { setTimeout(fit, 50); });
         document.addEventListener("webkitfullscreenchange", function () { setTimeout(fit, 50); });
+        watchRatio();
         fit();
       })();
 
@@ -124,10 +145,9 @@
         productName: "Puzzle Arena",
         productVersion: "1.0",
         showBanner: unityShowBanner,
+        // The page sets canvas.width/height itself in fit() above (pixel-exact), so Unity must not resize the target.
+        matchWebGLToCanvasSize: false,
       };
-
-      // Unity keeps the render target matched to the canvas size in the page (scaled by devicePixelRatio), so the game
-      // follows the window and the fullscreen change on its own.
 
       document.querySelector("#unity-loading-bar").style.display = "block";
 
